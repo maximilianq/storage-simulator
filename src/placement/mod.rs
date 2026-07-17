@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    result_csv::ResMsg,
+    result::ResMsg,
     storage_stack::{DeviceState, DiskId},
     Block, Event,
 };

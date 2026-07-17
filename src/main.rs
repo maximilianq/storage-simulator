@@ -21,27 +21,28 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use application::Application;
+
 use clap::{Parser, Subcommand};
 use crossbeam::channel::Sender;
 use placement::{PlacementMsg, PlacementPolicy};
 use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
-use result_csv::ResMsg;
+use result::ResMsg;
 use storage_stack::{DiskId, StorageError, StorageMsg, StorageStack};
 use strum::IntoEnumIterator;
 use thiserror::Error;
 
 use crate::{
     cache::CacheMsg,
-    config::App,
+    config::WorkloadConfig,
     storage_stack::{load_devices, Device},
+    workload::Workload
 };
 
-mod application;
+mod workload;
 mod cache;
 mod config;
 mod placement;
-mod result_csv;
+mod result;
 mod storage_stack;
 
 #[derive(Debug, Hash, PartialEq, Eq, Clone, Copy)]
@@ -82,7 +83,7 @@ pub enum Event {
 pub struct PolicySimulator<S> {
     stack: StorageStack<S>,
     pub policy: Box<dyn PlacementPolicy>,
-    application: Box<dyn Application>,
+    workload: Box<dyn Workload>,
     now: SystemTime,
     // Ordered Map, system time is priority.
     events: BTreeMap<SystemTime, Event>,
@@ -97,7 +98,7 @@ impl<S> PolicySimulator<S> {
     /// Distribute initial blocks in the storage stack. This is done entirely
     /// randomly with a fixed seed.
     fn prepare(&mut self) {
-        'outer: for block in self.application.init() {
+        'outer: for block in self.workload.init() {
             // Try insertion.
             let mut devs = self
                 .stack
@@ -136,9 +137,9 @@ impl<S> PolicySimulator<S> {
     /// Execute the main event digestion.
     fn run(mut self) -> Result<(), SimError> {
         self.prepare();
-        // Start the application
+        // Start the workload
         for (time, ev) in self
-            .application
+            .workload
             .start(self.now)
             .collect::<Vec<_>>()
             .into_iter()
@@ -160,7 +161,7 @@ impl<S> PolicySimulator<S> {
                 Event::Cache(msg) => self.stack.cache.process(msg, self.now),
                 Event::Storage(msg) => self.stack.process(msg, self.now)?,
                 Event::Application(access) => {
-                    self.application
+                    self.workload
                         .done(access, self.now, &mut self.results_td.1)
                 }
                 Event::PlacementPolicy(msg) => self.policy.update(
@@ -253,8 +254,8 @@ struct SimCli {
 pub enum Commands {
     #[command(about = "List all available devices.")]
     Devices,
-    #[command(about = "List all available applications.")]
-    Applications,
+    #[command(about = "List all available workloads.")]
+    Workloads,
     #[command(about = "Run a storage stack simulation.")]
     Sim {
         #[arg(id = "CONFIG_PATH")]
@@ -282,10 +283,10 @@ fn faux_main() -> Result<(), SimError> {
             }
             Ok(())
         }
-        Commands::Applications => {
+        Commands::Workloads => {
             println!("Available Applications:\n");
-            for app in App::iter() {
-                println!("\t{app:?}");
+            for workload in WorkloadConfig::iter() {
+                println!("\t{workload:?}");
             }
             Ok(())
         }
@@ -331,11 +332,11 @@ fn faux_main() -> Result<(), SimError> {
                     blocks_on_hold: Default::default(),
                 },
                 policy: config.placement.build(),
-                application: config.app.build(),
+                workload: config.workload.build(),
                 now: std::time::UNIX_EPOCH,
                 events: BTreeMap::new(),
                 rng: rand::rngs::StdRng::seed_from_u64(1234),
-                results_td: result_csv::ResultCollector::new(results)
+                results_td: result::ResultCollector::new(results)
                     .map(|(coll, tx)| (std::thread::spawn(|| coll.main()), tx))?,
             };
             sim.run()

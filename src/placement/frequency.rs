@@ -7,7 +7,7 @@ use crossbeam::channel::Sender;
 use priority_queue::DoublePriorityQueue;
 
 use crate::{
-    result_csv::{MovementInfo, ResMsg},
+    result::{MovementInfo, ResMsg},
     storage_stack::{DeviceAccessParams, DeviceState, DiskId},
     Block, Event,
 };

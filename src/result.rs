@@ -13,10 +13,10 @@ use crate::storage_stack::{DeviceState, DiskId};
 
 /// This module collects data from different parts of the program and creates
 /// multiple csv files in the result directory. The results contain information
-/// about the storage stack, the application, and the simulator itself.
+/// about the storage stack, the workload, and the simulator itself.
 
 pub enum ResMsg {
-    Application {
+    Workload {
         now: SystemTime,
         interval: Duration,
         writes: OpsInfo,
@@ -49,7 +49,7 @@ pub struct OpsInfo {
 
 pub struct ResultCollector {
     rx: Receiver<ResMsg>,
-    application: BufWriter<File>,
+    workload: BufWriter<File>,
     devices: BufWriter<File>,
     sim: BufWriter<File>,
     policy: BufWriter<File>,
@@ -57,7 +57,7 @@ pub struct ResultCollector {
 
 impl ResultCollector {
     pub fn new(path: PathBuf) -> Result<(Self, Sender<ResMsg>), std::io::Error> {
-        let application = BufWriter::new(
+        let workload = BufWriter::new(
             OpenOptions::new()
                 .create(true)
                 .write(true)
@@ -85,7 +85,7 @@ impl ResultCollector {
         Ok((
             Self {
                 rx,
-                application,
+                workload,
                 devices,
                 sim,
                 policy,
@@ -95,16 +95,16 @@ impl ResultCollector {
     }
 
     pub fn main(mut self) -> Result<(), std::io::Error> {
-        self.application.write(b"now,interval,")?;
+        self.workload.write(b"now,interval,")?;
         for (idx, op) in ["write", "read"].into_iter().enumerate() {
-            self.application.write_fmt(format_args!(
+            self.workload.write_fmt(format_args!(
                 "{op}_total,{op}_avg,{op}_max,{op}_median,{op}_p90,{op}_p95,{op}_p99",
             ))?;
             if idx != 1 {
-                self.application.write(b",")?;
+                self.workload.write(b",")?;
             }
         }
-        self.application.write(b"\n")?;
+        self.workload.write(b"\n")?;
         self.devices.write_fmt(format_args!(
             "id,total_requests,avg_latency_ns,max_latency_ns,idle_percentage\n"
         ))?;
@@ -113,13 +113,13 @@ impl ResultCollector {
 
         while let Ok(msg) = self.rx.recv() {
             match msg {
-                ResMsg::Application {
+                ResMsg::Workload {
                     now,
                     writes,
                     reads,
                     interval,
                 } => {
-                    self.application.write_fmt(format_args!(
+                    self.workload.write_fmt(format_args!(
                         "{},{},",
                         now.duration_since(std::time::UNIX_EPOCH)
                             .unwrap()
@@ -138,7 +138,7 @@ impl ResultCollector {
                             .checked_div(total)
                             .unwrap_or(0);
                         let max = vals.all.iter().map(|d| d.as_micros()).max().unwrap_or(0);
-                        self.application.write_fmt(format_args!(
+                        self.workload.write_fmt(format_args!(
                             "{},{},{},{},{},{},{}",
                             total,
                             avg,
@@ -161,10 +161,10 @@ impl ResultCollector {
                                 .as_micros(),
                         ))?;
                         if idx != 1 {
-                            self.application.write(b",")?;
+                            self.workload.write(b",")?;
                         }
                     }
-                    self.application.write(b"\n")?;
+                    self.workload.write(b"\n")?;
                 }
                 ResMsg::Device { map, total_runtime } => {
                     println!("Device stats:");
@@ -221,7 +221,7 @@ impl ResultCollector {
                 }
             }
         }
-        self.application.flush()?;
+        self.workload.flush()?;
         self.devices.flush()?;
         self.sim.flush()
     }
