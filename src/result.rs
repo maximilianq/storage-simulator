@@ -9,7 +9,7 @@ use std::{
 use crossbeam::channel::{Receiver, Sender};
 use human_repr::HumanDuration;
 
-use crate::storage_stack::{DeviceState, DiskId};
+use crate::storage::{DeviceState, DiskId};
 
 /// This module collects data from different parts of the program and creates
 /// multiple csv files in the result directory. The results contain information

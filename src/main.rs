@@ -24,48 +24,49 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use crossbeam::channel::Sender;
-use placement::{PlacementMsg, PlacementPolicy};
+use migration::{MigrationMsg, MigrationPolicy};
 use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
+use serde::Deserialize;
 use result::ResMsg;
-use storage_stack::{DiskId, StorageError, StorageMsg, StorageStack};
+use storage::{DiskId, StorageError, StorageMsg, StorageStack};
 use strum::IntoEnumIterator;
 use thiserror::Error;
 
 use crate::{
     cache::CacheMsg,
     config::WorkloadConfig,
-    storage_stack::{load_devices, Device},
+    storage::{load_devices, Device},
     workload::Workload
 };
 
 mod workload;
 mod cache;
 mod config;
-mod placement;
+mod migration;
 mod result;
-mod storage_stack;
+mod storage;
 
-#[derive(Debug, Hash, PartialEq, Eq, Clone, Copy)]
+#[derive(Deserialize, Debug, Hash, PartialEq, Eq, Clone, Copy)]
 pub struct Block(usize);
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Access {
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Operation {
     Read(Block),
     Write(Block),
 }
 
-impl Access {
+impl Operation {
     pub fn is_read(&self) -> bool {
         match self {
-            Access::Read(_) => true,
-            Access::Write(_) => false,
+            Operation::Read(_) => true,
+            Operation::Write(_) => false,
         }
     }
 
     pub fn block(&self) -> &Block {
         match self {
-            Access::Read(ref block) => block,
-            Access::Write(ref block) => block,
+            Operation::Read(ref block) => block,
+            Operation::Write(ref block) => block,
         }
     }
 }
@@ -74,15 +75,15 @@ impl Access {
 pub enum Event {
     Cache(CacheMsg),
     Storage(StorageMsg),
-    Application(Access),
-    PlacementPolicy(PlacementMsg),
+    Application(Operation),
+    MigrationPolicy(MigrationMsg),
     Terminate,
 }
 
 /// Core unit of the simulation.
 pub struct PolicySimulator<S> {
     stack: StorageStack<S>,
-    pub policy: Box<dyn PlacementPolicy>,
+    pub policy: Box<dyn MigrationPolicy>,
     workload: Box<dyn Workload>,
     now: SystemTime,
     // Ordered Map, system time is priority.
@@ -98,8 +99,24 @@ impl<S> PolicySimulator<S> {
     /// Distribute initial blocks in the storage stack. This is done entirely
     /// randomly with a fixed seed.
     fn prepare(&mut self) {
-        'outer: for block in self.workload.init() {
-            // Try insertion.
+        
+        'outer: for (block, preferred_device) in self.workload.init() {
+
+            if let Some(ref dev_name) = preferred_device {
+                let target_disk = self
+                    .stack
+                    .devices
+                    .iter()
+                    .find(|(_, state)| &state.name == dev_name)
+                    .map(|(id, _)| *id);
+
+                if let Some(disk_id) = target_disk {
+                    if self.stack.insert(block, disk_id).is_none() {
+                        continue 'outer;
+                    }
+                }
+            }
+
             let mut devs = self
                 .stack
                 .devices
@@ -164,7 +181,7 @@ impl<S> PolicySimulator<S> {
                     self.workload
                         .done(access, self.now, &mut self.results_td.1)
                 }
-                Event::PlacementPolicy(msg) => self.policy.update(
+                Event::MigrationPolicy(msg) => self.policy.update(
                     msg,
                     &mut self.stack.devices,
                     &self.stack.blocks,
@@ -186,7 +203,7 @@ impl<S> PolicySimulator<S> {
         // Wait until cache is flushed
         for (k, v) in self.events.iter().rev() {
             match v {
-                Event::PlacementPolicy(_) => {}
+                Event::MigrationPolicy(_) => {}
                 _ => {
                     self.now = *k;
                     break;
@@ -331,7 +348,7 @@ fn faux_main() -> Result<(), SimError> {
                     cache: config.cache(&custom_devices)?,
                     blocks_on_hold: Default::default(),
                 },
-                policy: config.placement.build(),
+                policy: config.migration.build(),
                 workload: config.workload.build(),
                 now: std::time::UNIX_EPOCH,
                 events: BTreeMap::new(),

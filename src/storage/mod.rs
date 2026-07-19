@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::{
     cache::{CacheLogic, CacheMsg},
-    Access, Block, Event,
+    Operation, Block, Event,
 };
 
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq, PartialOrd, Ord)]
@@ -26,8 +26,8 @@ pub struct StorageStack<S> {
 
 #[derive(PartialEq, Debug, Clone)]
 pub enum StorageMsg {
-    Init(Access),
-    Finish(Access),
+    Init(Operation),
+    Finish(Operation),
     Process(Step),
 }
 
@@ -80,9 +80,9 @@ impl<S> StorageStack<S> {
                 Ok(Box::new(
                     [(
                         now,
-                        Event::PlacementPolicy(match access {
-                            Access::Read(b) => crate::placement::PlacementMsg::Fetched(b),
-                            Access::Write(b) => crate::placement::PlacementMsg::Written(b),
+                        Event::MigrationPolicy(match access {
+                            Operation::Read(b) => crate::migration::MigrationMsg::Fetched(b),
+                            Operation::Write(b) => crate::migration::MigrationMsg::Written(b),
                         }),
                     )]
                     .into_iter(),
@@ -90,9 +90,9 @@ impl<S> StorageStack<S> {
             }
             StorageMsg::Process(ref step) => match step {
                 Step::MoveReadFinished(block, to_disk) => {
-                    self.finish_access(&Access::Read(*block), now);
+                    self.finish_access(&Operation::Read(*block), now);
                     *self.blocks.get_mut(&block).unwrap() = *to_disk;
-                    self.queue_access(&Access::Write(*block), now, Some(*to_disk))
+                    self.queue_access(&Operation::Write(*block), now, Some(*to_disk))
                 }
                 Step::MoveInit(block, to_disk) => {
                     // if self.blocks_on_hold.contains_key(&block) {
@@ -106,18 +106,18 @@ impl<S> StorageStack<S> {
                             [(time.clone(), Event::Storage(msg.clone()))].into_iter(),
                         ));
                     }
-                    self.queue_access(&Access::Read(*block), now, Some(*to_disk))
+                    self.queue_access(&Operation::Read(*block), now, Some(*to_disk))
                 }
                 Step::MoveWriteFinished(block) => {
                     self.blocks_on_hold.remove(block);
-                    self.finish_access(&Access::Write(*block), now);
+                    self.finish_access(&Operation::Write(*block), now);
                     Ok(Box::new([].into_iter()))
                 }
             },
         }
     }
 
-    fn finish_access(&mut self, access: &Access, now: SystemTime) -> () {
+    fn finish_access(&mut self, access: &Operation, now: SystemTime) -> () {
         let dev = self
             .devices
             .get_mut(self.blocks.get(access.block()).unwrap())
@@ -128,7 +128,7 @@ impl<S> StorageStack<S> {
 
     fn queue_access(
         &mut self,
-        access: &Access,
+        access: &Operation,
         mut now: SystemTime,
         is_part_of_migration: Option<DiskId>,
     ) -> Result<Box<dyn Iterator<Item = (SystemTime, Event)>>, StorageError> {
@@ -149,8 +149,8 @@ impl<S> StorageStack<S> {
         // Enqueue and immediately submit request
         let until = now
             + match access {
-                Access::Read(_) => dev_stats.kind.sample(&DeviceAccessParams::read()),
-                Access::Write(_) => dev_stats.kind.sample(&DeviceAccessParams::write()),
+                Operation::Read(_) => dev_stats.kind.sample(&DeviceAccessParams::read()),
+                Operation::Write(_) => dev_stats.kind.sample(&DeviceAccessParams::write()),
             };
         // If nothing was submitted the device was idling
         if dev_stats.reserved_until < now {
@@ -170,21 +170,21 @@ impl<S> StorageStack<S> {
         dev_stats.total_req += 1;
 
         Ok(match (access, is_part_of_migration) {
-            (Access::Read(b), None) => Box::new(
+            (Operation::Read(b), None) => Box::new(
                 [
                     (until, Event::Storage(StorageMsg::Finish(access.clone()))),
                     (until, Event::Cache(CacheMsg::ReadFinished(*b))),
                 ]
                 .into_iter(),
             ),
-            (Access::Write(b), None) => Box::new(
+            (Operation::Write(b), None) => Box::new(
                 [
                     (until, Event::Storage(StorageMsg::Finish(access.clone()))),
                     (until, Event::Cache(CacheMsg::WriteFinished(*b))),
                 ]
                 .into_iter(),
             ),
-            (Access::Read(b), Some(to_disk)) => {
+            (Operation::Read(b), Some(to_disk)) => {
                 self.blocks_on_hold.insert(*b, until);
                 Box::new(
                     [(
@@ -194,7 +194,7 @@ impl<S> StorageStack<S> {
                     .into_iter(),
                 )
             }
-            (Access::Write(b), Some(to_disk)) => {
+            (Operation::Write(b), Some(to_disk)) => {
                 self.blocks_on_hold.insert(*b, until);
                 Box::new(
                     [(

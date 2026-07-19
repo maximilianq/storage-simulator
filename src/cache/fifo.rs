@@ -1,4 +1,4 @@
-use crate::{storage_stack::DeviceAccessParams, Block, Device};
+use crate::{storage::DeviceAccessParams, Block, Device};
 use std::{
     collections::{HashSet, VecDeque},
     time::Duration,

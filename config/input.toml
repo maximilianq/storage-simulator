@@ -1,20 +1,54 @@
 [results]
 path = "results/run"
 
-[workload.Batch]
-rw = 1.0
-size = 40_000
-reqs_per_batch = 3
-iteration = 1_000
-interval = "10ms"
-
-[workload.Batch.pattern.Zipf]
-theta = 0.99
-seed = 54321
+[workload.Trace]
+interval = "1ms"
+initial = [
+    { block = 1, device = 'ants-hdd' },
+    { block = 2, device = 'ants-hdd' },
+    { block = 3, device = 'ants-hdd' },
+    { block = 4, device = 'ants-hdd' },
+    { block = 5, device = 'ants-hdd' },
+    { block = 6, device = 'ants-hdd' },
+    { block = 7, device = 'ants-hdd' },
+    { block = 8, device = 'ants-hdd' },
+    { block = 9, device = 'ants-hdd' },
+    { block = 10, device = 'ants-hdd' }
+]
+operations = [
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 4 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 5 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 7 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 6 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 4 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 8 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 5 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 4 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 9 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 6 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 5 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 10 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 4 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 6 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 7 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 5 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 4 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 8 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 6 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 5 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 9 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 4 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 6 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 10 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 5 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 4 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 7 } }, { Read = { block = 3 } },
+    { Read = { block = 1 } }, { Read = { block = 2 } }, { Write = { block = 6 } }, { Read = { block = 1 } }, { Read = { block = 3 } },
+    { Read = { block = 5 } }, { Read = { block = 1 } }, { Write = { block = 2 } }, { Read = { block = 8 } }, { Read = { block = 3 } }
+]
 
 [cache.Noop]
 
-[placement.Noop]
+[migration.Trace]
+operations = [
+    { step = 10, block = 1, target = 'ants-nvme' },
+    { step = 10, block = 2, target = 'ants-nvme' },
+    { step = 10, block = 3, target = 'ants-nvme' },
+    { step = 20, block = 4, target = 'ants-ssd' },
+    { step = 20, block = 5, target = 'ants-ssd' },
+    { step = 20, block = 6, target = 'ants-ssd' }
+]
 
 [devices.ants-hdd]
 kind = "ants-hdd"
