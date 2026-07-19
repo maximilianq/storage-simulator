@@ -1,5 +1,5 @@
 use crate::{
-    application::{Application, BatchApp, BatchConfig},
+    workload::{Workload, BatchWorkload, BatchConfig},
     cache::{Cache, CacheLogic, Fifo, Lru, Noop},
     placement::PlacementConfig,
     storage_stack::{to_device, DeviceLatencyTable, DeviceState, DiskId},
@@ -13,10 +13,10 @@ use strum::EnumIter;
 #[derive(Deserialize)]
 pub struct Config {
     pub results: Results,
-    pub app: App,
-    pub devices: HashMap<String, DeviceConfig>,
-    pub cache: Option<CacheConfig>,
+    pub workload: WorkloadConfig,
+    pub cache: CacheConfig,
     pub placement: PlacementConfig,
+    pub devices: HashMap<String, DeviceConfig>,
 }
 
 #[derive(Deserialize)]
@@ -56,23 +56,19 @@ impl Config {
         &self,
         loaded_devices: &HashMap<String, DeviceLatencyTable>,
     ) -> Result<CacheLogic, SimError> {
-        Ok(CacheLogic::new(match &self.cache {
-            Some(c) => c.build(loaded_devices)?,
-            None => Box::new(Noop {}),
-        }))
+        Ok(CacheLogic::new(self.cache.build(loaded_devices)?))
     }
 }
 
 #[derive(Deserialize, EnumIter, Debug)]
-pub enum App {
-    /// An application with a configurable access pattern on blocks
+pub enum WorkloadConfig {
     Batch(BatchConfig),
 }
 
-impl App {
-    pub fn build(&self) -> Box<dyn Application> {
+impl WorkloadConfig {
+    pub fn build(&self) -> Box<dyn Workload> {
         match self {
-            App::Batch(config) => Box::new(BatchApp::new(config)),
+            WorkloadConfig::Batch(config) => Box::new(BatchWorkload::new(config)),
         }
     }
 }
@@ -84,16 +80,15 @@ pub struct DeviceConfig {
 }
 
 #[derive(Deserialize)]
-pub struct CacheConfig {
-    algorithm: CacheAlgorithm,
-    device: String,
-    capacity: usize,
-}
-
-#[derive(Deserialize, PartialEq, Eq)]
-pub enum CacheAlgorithm {
-    Lru,
-    Fifo,
+pub enum CacheConfig {
+    Lru {
+        device: String,
+        capacity: usize,
+    },
+    Fifo {
+        device: String,
+        capacity: usize,
+    },
     Noop,
 }
 
@@ -102,16 +97,16 @@ impl CacheConfig {
         &self,
         loaded_devices: &HashMap<String, DeviceLatencyTable>,
     ) -> Result<Box<dyn Cache>, SimError> {
-        match self.algorithm {
-            CacheAlgorithm::Lru => Ok(Box::new(Lru::new(
-                self.capacity,
-                to_device(&self.device, loaded_devices, self.capacity)?,
+        match self {
+            CacheConfig::Lru { device, capacity } => Ok(Box::new(Lru::new(
+                *capacity,
+                to_device(device, loaded_devices, *capacity)?,
             ))),
-            CacheAlgorithm::Fifo => Ok(Box::new(Fifo::new(
-                self.capacity,
-                to_device(&self.device, loaded_devices, self.capacity)?,
+            CacheConfig::Fifo { device, capacity } => Ok(Box::new(Fifo::new(
+                *capacity,
+                to_device(device, loaded_devices, *capacity)?,
             ))),
-            CacheAlgorithm::Noop => Ok(Box::new(Noop {})),
+            CacheConfig::Noop => Ok(Box::new(Noop {})),
         }
     }
 }

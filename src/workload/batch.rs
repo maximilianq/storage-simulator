@@ -11,11 +11,11 @@ use serde::Deserialize;
 use zipf::ZipfDistribution;
 
 use crate::{
-    result_csv::{OpsInfo, ResMsg},
+    result::{OpsInfo, ResMsg},
     Access, Block, Event,
 };
 
-use super::Application;
+use super::Workload;
 
 pub struct RandomAccessSequence<'a, R> {
     rng: &'a mut R,
@@ -115,8 +115,8 @@ impl Default for DistConfig {
     }
 }
 
-/// Batch-oriented application with configurable access pattern.
-pub struct BatchApp {
+/// Batch-oriented Workload with configurable access pattern.
+pub struct BatchWorkload {
     size: usize,
     dist: Dist,
     rng: StdRng,
@@ -129,7 +129,6 @@ pub struct BatchApp {
     iteration: usize,
     cur_iteration: usize,
     real: bool,
-    // Spinner
     spinner: ProgressBar,
 }
 
@@ -150,7 +149,7 @@ impl Dist {
     }
 }
 
-impl BatchApp {
+impl BatchWorkload {
     pub fn new(config: &BatchConfig) -> Self {
         assert!(config.size > 0);
         assert!(config.iteration > 0);
@@ -177,7 +176,7 @@ impl BatchApp {
     }
 }
 
-impl Application for BatchApp {
+impl Workload for BatchWorkload {
     fn init(&self) -> Box<dyn Iterator<Item = Block>> {
         Box::new((1..=self.size).map(|num| Block(num)))
     }
@@ -231,7 +230,7 @@ impl Application for BatchApp {
             std::mem::swap(&mut self.write_latency, &mut writes);
             let mut reads = Vec::with_capacity(self.reqs_per_batch);
             std::mem::swap(&mut self.read_latency, &mut reads);
-            tx.send(ResMsg::Application {
+            tx.send(ResMsg::Workload {
                 now,
                 interval: self.interval,
                 writes: OpsInfo { all: writes },
@@ -261,7 +260,7 @@ impl Application for BatchApp {
         } else {
             if self.current_reqs.len() == 0 {
                 self.spinner.finish();
-                println!("Application finished.");
+                println!("Workload finished.");
                 return Box::new([(now, Event::Terminate)].into_iter());
             }
             Box::new([].into_iter())

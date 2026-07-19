@@ -1,12 +1,12 @@
-use crate::{result_csv::ResMsg, Access, Block, Event};
+use crate::{result::ResMsg, Access, Block, Event};
 use std::time::SystemTime;
 
 mod batch;
-pub use batch::{BatchApp, BatchConfig};
+pub use batch::{BatchWorkload, BatchConfig};
 use crossbeam::channel::Sender;
 
 /// An actor which issues and waits for accesses.
-pub trait Application {
+pub trait Workload {
     /// An iterator over blocks which should be initially available.
     fn init(&self) -> Box<dyn Iterator<Item = Block>>;
     fn start(&mut self, now: SystemTime) -> Box<dyn Iterator<Item = (SystemTime, Event)> + '_>;
