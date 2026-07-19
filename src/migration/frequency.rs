@@ -8,11 +8,11 @@ use priority_queue::DoublePriorityQueue;
 
 use crate::{
     result::{MovementInfo, ResMsg},
-    storage_stack::{DeviceAccessParams, DeviceState, DiskId},
+    storage::{DeviceAccessParams, DeviceState, DiskId},
     Block, Event,
 };
 
-use super::{PlacementMsg, PlacementPolicy};
+use super::{MigrationMsg, MigrationPolicy};
 
 /// Simple Example policy.
 /// Keeping track of blocks and promoting them eventually.
@@ -42,7 +42,7 @@ impl FrequencyPolicy {
     }
 }
 
-impl PlacementPolicy for FrequencyPolicy {
+impl MigrationPolicy for FrequencyPolicy {
     fn init(
         &mut self,
         devices: &HashMap<DiskId, DeviceState>,
@@ -63,7 +63,7 @@ impl PlacementPolicy for FrequencyPolicy {
         Box::new(
             [(
                 now + self.interval,
-                Event::PlacementPolicy(PlacementMsg::Migrate),
+                Event::MigrationPolicy(MigrationMsg::Migrate),
             )]
             .into_iter(),
         )
@@ -71,14 +71,14 @@ impl PlacementPolicy for FrequencyPolicy {
 
     fn update(
         &mut self,
-        msg: PlacementMsg,
+        msg: MigrationMsg,
         devices: &mut HashMap<DiskId, DeviceState>,
         blocks: &HashMap<Block, DiskId>,
         now: SystemTime,
         tx: &mut Sender<ResMsg>,
     ) -> Box<dyn Iterator<Item = (std::time::SystemTime, crate::Event)>> {
         match msg {
-            PlacementMsg::Migrate => return self.migrate(devices, blocks, now, tx),
+            MigrationMsg::Migrate => return self.migrate(devices, blocks, now, tx),
             _ => {}
         }
         let block = msg.block();
@@ -188,8 +188,8 @@ impl PlacementPolicy for FrequencyPolicy {
                         cur_disk.free += 1;
                         msgs.push((
                             now,
-                            Event::Storage(crate::storage_stack::StorageMsg::Process(
-                                crate::storage_stack::Step::MoveInit(block, disk_b.0.clone()),
+                            Event::Storage(crate::storage::StorageMsg::Process(
+                                crate::storage::Step::MoveInit(block, disk_b.0.clone()),
                             )),
                         ));
                     } else {
@@ -211,14 +211,14 @@ impl PlacementPolicy for FrequencyPolicy {
                             new_blocks_b.push((a_block, a_block_freq));
                             msgs.push((
                                 now,
-                                Event::Storage(crate::storage_stack::StorageMsg::Process(
-                                    crate::storage_stack::Step::MoveInit(a_block, disk_b.0.clone()),
+                                Event::Storage(crate::storage::StorageMsg::Process(
+                                    crate::storage::Step::MoveInit(a_block, disk_b.0.clone()),
                                 )),
                             ));
                             msgs.push((
                                 now,
-                                Event::Storage(crate::storage_stack::StorageMsg::Process(
-                                    crate::storage_stack::Step::MoveInit(b_block, disk_a.clone()),
+                                Event::Storage(crate::storage::StorageMsg::Process(
+                                    crate::storage::Step::MoveInit(b_block, disk_a.clone()),
                                 )),
                             ));
                         } else {
@@ -269,7 +269,7 @@ impl PlacementPolicy for FrequencyPolicy {
         .unwrap();
         Box::new(msgs.into_iter().chain([(
             now + self.interval,
-            Event::PlacementPolicy(PlacementMsg::Migrate),
+            Event::MigrationPolicy(MigrationMsg::Migrate),
         )]))
     }
 }

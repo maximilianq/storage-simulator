@@ -12,7 +12,7 @@ use zipf::ZipfDistribution;
 
 use crate::{
     result::{OpsInfo, ResMsg},
-    Access, Block, Event,
+    Operation, Block, Event,
 };
 
 use super::Workload;
@@ -30,14 +30,14 @@ impl<'a, R: Rng> RandomAccessSequence<'a, R> {
 }
 
 impl<'a, R: Rng> Iterator for RandomAccessSequence<'a, R> {
-    type Item = Access;
+    type Item = Operation;
 
     fn next(&mut self) -> Option<Self::Item> {
-        Some(Access::generate(self.rw, self.dist, self.rng))
+        Some(Operation::generate(self.rw, self.dist, self.rng))
     }
 }
 
-impl Access {
+impl Operation {
     pub fn generate<R>(rw: f64, dist: &mut Dist, rng: &mut R) -> Self
     where
         R: Rng,
@@ -54,7 +54,7 @@ impl Access {
         dist: ZipfDistribution,
         rng: R,
         mut rng_rw: R,
-    ) -> impl Iterator<Item = Access>
+    ) -> impl Iterator<Item =Operation>
     where
         R: Rng,
     {
@@ -72,8 +72,6 @@ pub struct BatchConfig {
     pub size: usize,
     pub rw: f64,
     pub iteration: usize,
-    /// A number of requests to submit at once. All requests have to be finished
-    /// before a new batch can be issued.
     pub reqs_per_batch: usize,
     #[serde(default)]
     pub real: bool,
@@ -115,12 +113,11 @@ impl Default for DistConfig {
     }
 }
 
-/// Batch-oriented Workload with configurable access pattern.
 pub struct BatchWorkload {
     size: usize,
     dist: Dist,
     rng: StdRng,
-    current_reqs: HashMap<Access, (SystemTime, usize)>,
+    current_reqs: HashMap<Operation, (SystemTime, usize)>,
     reqs_per_batch: usize,
     interval: Duration,
     rw: f64,
@@ -132,7 +129,6 @@ pub struct BatchWorkload {
     spinner: ProgressBar,
 }
 
-/// A helper since the distribution trait from rand can't be made into a trait object.
 pub enum Dist {
     Zipf(ZipfDistribution),
     Uniform(Uniform<usize>),
@@ -177,8 +173,8 @@ impl BatchWorkload {
 }
 
 impl Workload for BatchWorkload {
-    fn init(&self) -> Box<dyn Iterator<Item = Block>> {
-        Box::new((1..=self.size).map(|num| Block(num)))
+    fn init(&self) -> Box<dyn Iterator<Item = (Block, Option<String>)>> {
+        Box::new((1..=self.size).map(|num| (Block(num), None)))
     }
 
     fn start(&mut self, now: SystemTime) -> Box<dyn Iterator<Item = (SystemTime, Event)> + '_> {
@@ -197,8 +193,8 @@ impl Workload for BatchWorkload {
             (
                 now + Duration::from_nanos(off as u64),
                 match a {
-                    Access::Read(b) => Event::Cache(crate::cache::CacheMsg::Get(b)),
-                    Access::Write(b) => Event::Cache(crate::cache::CacheMsg::Put(b)),
+                    Operation::Read(b) => Event::Cache(crate::cache::CacheMsg::Get(b)),
+                    Operation::Write(b) => Event::Cache(crate::cache::CacheMsg::Put(b)),
                 },
             )
         }))
@@ -206,7 +202,7 @@ impl Workload for BatchWorkload {
 
     fn done(
         &mut self,
-        access: Access,
+        access: Operation,
         now: SystemTime,
         tx: &mut Sender<ResMsg>,
     ) -> Box<dyn Iterator<Item = (SystemTime, Event)> + '_> {
@@ -217,8 +213,8 @@ impl Workload for BatchWorkload {
             let _ = self.current_reqs.remove(&access);
         }
         let lat = match access {
-            Access::Read(_) => &mut self.read_latency,
-            Access::Write(_) => &mut self.write_latency,
+            Operation::Read(_) => &mut self.read_latency,
+            Operation::Write(_) => &mut self.write_latency,
         };
         lat.push(now.duration_since(when_issued).expect("Negative Time"));
 

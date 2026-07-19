@@ -4,15 +4,15 @@ use crossbeam::channel::Sender;
 
 use crate::{
     result::ResMsg,
-    storage_stack::{DeviceState, DiskId},
+    storage::{DeviceState, DiskId},
     Block,
 };
 
-use super::{PlacementMsg, PlacementPolicy};
+use super::{MigrationMsg, MigrationPolicy};
 
 pub struct Noop {}
 
-impl PlacementPolicy for Noop {
+impl MigrationPolicy for Noop {
     fn init(
         &mut self,
         _devices: &HashMap<DiskId, DeviceState>,
@@ -24,7 +24,7 @@ impl PlacementPolicy for Noop {
 
     fn update(
         &mut self,
-        _msg: PlacementMsg,
+        _msg: MigrationMsg,
         _devices: &mut HashMap<DiskId, DeviceState>,
         _blocks: &HashMap<Block, DiskId>,
         _now: SystemTime,

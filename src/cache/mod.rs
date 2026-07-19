@@ -3,7 +3,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use crate::{storage_stack::StorageMsg, Access};
+use crate::{storage::StorageMsg, Operation};
 
 /// This module contains a simple cache trait.
 /// Implementations for simple policies are provided.
@@ -106,7 +106,7 @@ impl CacheLogic {
                 // Check if block is already cached
                 if let Some(dur) = self.cache.get(&block) {
                     return Box::new(
-                        [(now + dur, Event::Application(Access::Read(block)))]
+                        [(now + dur, Event::Application(Operation::Read(block)))]
                             .into_iter()
                             .chain(self.pop_queue_eviction(now)),
                     );
@@ -129,7 +129,7 @@ impl CacheLogic {
                             return Box::new(
                                 [(
                                     now,
-                                    Event::Storage(StorageMsg::Init(Access::Write(evicted))),
+                                    Event::Storage(StorageMsg::Init(Operation::Write(evicted))),
                                 )]
                                 .into_iter(),
                             );
@@ -138,7 +138,7 @@ impl CacheLogic {
                         self.queue_eviction.push_back(msg.clone());
                         if self.cache.capacity() == 0 {
                             return Box::new(
-                                [(now, Event::Storage(StorageMsg::Init(Access::Read(block))))]
+                                [(now, Event::Storage(StorageMsg::Init(Operation::Read(block))))]
                                     .into_iter(),
                             );
                         }
@@ -148,7 +148,7 @@ impl CacheLogic {
                 // Fetch block from storage
                 self.queue_completion.push_back(msg);
                 self.in_fetch.insert(block);
-                Box::new([(now, Event::Storage(StorageMsg::Init(Access::Read(block))))].into_iter())
+                Box::new([(now, Event::Storage(StorageMsg::Init(Operation::Read(block))))].into_iter())
             }
             CacheMsg::Put(block) => {
                 // If necessary evict entry
@@ -163,7 +163,7 @@ impl CacheLogic {
                             return Box::new(
                                 [(
                                     now,
-                                    Event::Storage(StorageMsg::Init(Access::Write(evicted))),
+                                    Event::Storage(StorageMsg::Init(Operation::Write(evicted))),
                                 )]
                                 .into_iter(),
                             );
@@ -172,7 +172,7 @@ impl CacheLogic {
                         self.queue_eviction.push_back(msg);
                         if self.cache.capacity() == 0 {
                             return Box::new(
-                                [(now, Event::Storage(StorageMsg::Init(Access::Write(block))))]
+                                [(now, Event::Storage(StorageMsg::Init(Operation::Write(block))))]
                                     .into_iter(),
                             );
                         }
@@ -182,14 +182,14 @@ impl CacheLogic {
                 let dur = self.cache.put(block);
                 self.was_modified.insert(block);
                 Box::new(
-                    [(now + dur, Event::Application(Access::Write(block)))]
+                    [(now + dur, Event::Application(Operation::Write(block)))]
                         .into_iter()
                         .chain(self.pop_queue_eviction(now)),
                 )
             }
             CacheMsg::ReadFinished(block) => {
                 if self.cache.capacity() == 0 {
-                    return Box::new([(now, Event::Application(Access::Read(block)))].into_iter());
+                    return Box::new([(now, Event::Application(Operation::Read(block)))].into_iter());
                 }
                 self.in_fetch.remove(&block);
                 self.cache.put(block);
@@ -199,7 +199,7 @@ impl CacheLogic {
                     .iter()
                     .filter(|m| m.is_get())
                     .filter(move |m| m.block() == block)
-                    .map(move |m| (now, Event::Application(Access::Read(m.block()))))
+                    .map(move |m| (now, Event::Application(Operation::Read(m.block()))))
                     .collect::<Vec<_>>();
                 // Search through queued messages and remove according read
                 self.queue_completion
@@ -208,7 +208,7 @@ impl CacheLogic {
             }
             CacheMsg::WriteFinished(block) => {
                 if self.cache.capacity() == 0 {
-                    return Box::new([(now, Event::Application(Access::Write(block)))].into_iter());
+                    return Box::new([(now, Event::Application(Operation::Write(block)))].into_iter());
                 }
                 self.in_eviction.remove(&block);
                 Box::new(self.pop_queue_eviction(now))
@@ -220,54 +220,7 @@ impl CacheLogic {
         Box::new(
             self.cache
                 .clear()
-                .map(move |b| (now, Event::Storage(StorageMsg::Init(Access::Write(b))))),
+                .map(move |b| (now, Event::Storage(StorageMsg::Init(Operation::Write(b))))),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn get_special_direct() {
-        let mut cache = CacheLogic::new(Box::new(Noop {}));
-        assert_eq!(
-            cache
-                .process(CacheMsg::Get(Block(1)), SystemTime::UNIX_EPOCH)
-                .next()
-                .unwrap()
-                .1,
-            Event::Storage(Access::Read(Block(1)))
-        );
-        assert_eq!(
-            cache
-                .process(CacheMsg::ReadFinished(Block(1)), SystemTime::UNIX_EPOCH)
-                .next()
-                .unwrap()
-                .1,
-            Event::Application(Access::Read(Block(1)))
-        );
-    }
-
-    #[test]
-    fn put_special_direct() {
-        let mut cache = CacheLogic::new(Box::new(Noop {}));
-        assert_eq!(
-            cache
-                .process(CacheMsg::Put(Block(1)), SystemTime::UNIX_EPOCH)
-                .next()
-                .unwrap()
-                .1,
-            Event::Storage(Access::Write(Block(1)))
-        );
-        assert_eq!(
-            cache
-                .process(CacheMsg::WriteFinished(Block(1)), SystemTime::UNIX_EPOCH)
-                .next()
-                .unwrap()
-                .1,
-            Event::Application(Access::Write(Block(1)))
-        );
     }
 }

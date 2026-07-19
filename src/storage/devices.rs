@@ -5,7 +5,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use crate::{Access, Block, SimError};
+use crate::{Operation, Block, SimError};
 use rand::prelude::Distribution;
 use serde::{Deserialize, Serialize};
 

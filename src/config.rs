@@ -1,8 +1,8 @@
 use crate::{
-    workload::{Workload, BatchWorkload, BatchConfig},
+    workload::{Workload, BatchWorkload, BatchConfig, TraceWorkload, TraceConfig},
     cache::{Cache, CacheLogic, Fifo, Lru, Noop},
-    placement::PlacementConfig,
-    storage_stack::{to_device, DeviceLatencyTable, DeviceState, DiskId},
+    migration::MigrationConfig,
+    storage::{to_device, DeviceLatencyTable, DeviceState, DiskId},
     Block, SimError,
 };
 
@@ -15,7 +15,7 @@ pub struct Config {
     pub results: Results,
     pub workload: WorkloadConfig,
     pub cache: CacheConfig,
-    pub placement: PlacementConfig,
+    pub migration: MigrationConfig,
     pub devices: HashMap<String, DeviceConfig>,
 }
 
@@ -63,12 +63,14 @@ impl Config {
 #[derive(Deserialize, EnumIter, Debug)]
 pub enum WorkloadConfig {
     Batch(BatchConfig),
+    Trace(TraceConfig),
 }
 
 impl WorkloadConfig {
     pub fn build(&self) -> Box<dyn Workload> {
         match self {
             WorkloadConfig::Batch(config) => Box::new(BatchWorkload::new(config)),
+            WorkloadConfig::Trace(config) => Box::new(TraceWorkload::new(config)),
         }
     }
 }
